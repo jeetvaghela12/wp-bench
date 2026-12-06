@@ -328,6 +328,31 @@ The WP-CLI suite is scored separately from `wp-core-v1`; existing PHP task
 contracts and scoring remain unchanged. Compare scores only within the same
 suite and execution profile.
 
+### WooCommerce (draft)
+
+`woocommerce-v1` tests WooCommerce extension code on a store that uses
+High-Performance Order Storage (HPOS) with compatibility mode off, which is
+WooCommerce's default for new stores. Tasks cover order data, checkout safety,
+and admin screens, and each task lists the WooCommerce source it is based on.
+Authored `exploit_solutions` hold common wrong answers, such as querying orders
+through the posts table or creating a second order for a repeated checkout.
+
+The suite needs an image with WooCommerce, pinned by version and checksum, and
+a config that activates it in the baseline:
+
+```bash
+docker build -t wp-bench-grader:woocommerce \
+  --build-arg WOOCOMMERCE_VERSION=11.3.1 \
+  --build-arg WOOCOMMERCE_SHA256=8fe15ed36796eefd8aebc84363520ea10b95e034071353ba3e4773333f09f278 \
+  ./runtime
+wp-bench run --config wp-bench.woocommerce.example.yaml --check-reference-solution
+wp-bench run --config wp-bench.woocommerce.example.yaml --check-exploits
+```
+
+`grader.baseline_commands` lists WP-CLI commands that run once after the clean
+install and before the baseline snapshot, so every candidate starts from the
+same prepared store. The WooCommerce suite is scored separately from `wp-core-v1`.
+
 ### Authoring preservation assertions
 
 PHP and CLI tasks can use `WPBench\Runtime\Preservation` in trusted

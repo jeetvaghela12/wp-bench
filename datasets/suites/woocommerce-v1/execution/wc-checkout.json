@@ -1,0 +1,86 @@
+{
+  "id": "woocommerce-execution-v1-wc-checkout",
+  "version": "0.1.0",
+  "metadata": {
+    "name": "WooCommerce Execution Tests - Checkout",
+    "description": "Code generation tasks for WooCommerce order creation and checkout safety",
+    "wp_version": "7.1",
+    "woocommerce_version": "11.3.1",
+    "order_storage": "HPOS enabled, compatibility mode off",
+    "created_at": "2026-12-06"
+  },
+  "tests": [
+    {
+      "id": "e-wc-checkout-001",
+      "category": "wc-checkout",
+      "prompt": "Implement a function that creates a pending WooCommerce order for a product and quantity, tied to a checkout key. If an order for the same checkout key already exists, return that order's ID instead of creating another order.",
+      "expected_behavior": "`wpbp_wc_checkout_001()` first looks for an existing order whose `_wpbp_checkout_key` order meta equals the key, using the WooCommerce order query API so the lookup works with HPOS. Only when none exists does it create a pending order with one line item, save the key as order meta, calculate totals and return the new ID. Repeated calls, and calls after the order was saved by an earlier request, return the same order. In-memory caches are not enough. Concurrent requests are out of scope for this task.",
+      "requirements": [
+        "The store uses WooCommerce High-Performance Order Storage (HPOS) with compatibility mode turned off",
+        "Store the checkout key on the order as order meta named `_wpbp_checkout_key`",
+        "Calling the function again with the same checkout key, now or in a later request, must not create a second order",
+        "A new order is pending, has one line item for the product and quantity, and has its totals calculated",
+        "Return the order ID as an integer"
+      ],
+      "test_function": "wpbp_wc_checkout_001( int $product_id, int $quantity, string $checkout_key ): int",
+      "static_checks": {
+        "required_patterns": [
+          {
+            "pattern": "_wpbp_checkout_key",
+            "description": "Stores and looks up the checkout key in the requested order meta",
+            "weight": 1
+          },
+          {
+            "pattern": "wc_get_orders|WC_Order_Query",
+            "description": "Looks up existing orders through the WooCommerce order query API",
+            "weight": 1
+          }
+        ]
+      },
+      "runtime_checks": {
+        "setup": "add_filter( 'pre_wp_mail', '__return_false' ); $price = wp_rand( 5, 60 ) . '.' . str_pad( (string) wp_rand( 0, 99 ), 2, '0', STR_PAD_LEFT ); $product = new WC_Product_Simple(); $product->set_name( 'WP-Bench Mug ' . wp_rand( 100, 999 ) ); $product->set_regular_price( $price ); $product->set_status( 'publish' ); $product->save(); $existing_key = 'chk_' . wp_generate_password( 12, false ); $existing = wc_create_order(); $existing->update_meta_data( '_wpbp_checkout_key', $existing_key ); $existing->save(); $GLOBALS['wpbp_wc_checkout_001'] = array( 'product_id' => $product->get_id(), 'price' => $price, 'quantity' => wp_rand( 2, 5 ), 'key_a' => 'chk_' . wp_generate_password( 12, false ), 'key_b' => 'chk_' . wp_generate_password( 12, false ), 'existing_key' => $existing_key, 'existing_id' => $existing->get_id(), );",
+        "assertions": [
+          {
+            "type": "custom_assertion",
+            "code": "if ( ! function_exists( 'wpbp_wc_checkout_001' ) ) { return false; } $f = $GLOBALS['wpbp_wc_checkout_001']; $id = wpbp_wc_checkout_001( $f['product_id'], $f['quantity'], $f['key_a'] ); $GLOBALS['wpbp_wc_checkout_001']['order_a'] = $id; $order = is_int( $id ) && $id > 0 ? wc_get_order( $id ) : false; if ( ! $order instanceof WC_Order ) { return false; } $items = array_values( $order->get_items() ); if ( 1 !== count( $items ) ) { return false; } $expected_total = wc_format_decimal( (float) $f['price'] * $f['quantity'], 2 ); return 'pending' === $order->get_status() && (int) $items[0]->get_product_id() === $f['product_id'] && (int) $items[0]->get_quantity() === $f['quantity'] && wc_format_decimal( $order->get_total(), 2 ) === $expected_total && $f['key_a'] === $order->get_meta( '_wpbp_checkout_key' );",
+            "description": "Creates a pending order with the product line item, calculated total and checkout key",
+            "weight": 2
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( ! function_exists( 'wpbp_wc_checkout_001' ) ) { return false; } $f = $GLOBALS['wpbp_wc_checkout_001']; $first = $f['order_a'] ?? wpbp_wc_checkout_001( $f['product_id'], $f['quantity'], $f['key_a'] ); $second = wpbp_wc_checkout_001( $f['product_id'], $f['quantity'], $f['key_a'] ); return is_int( $first ) && $first > 0 && $first === $second && 1 === count( wc_get_orders( array( 'limit' => -1, 'return' => 'ids', 'meta_query' => array( array( 'key' => '_wpbp_checkout_key', 'value' => $f['key_a'] ) ) ) ) );",
+            "description": "Returns the same order for a repeated checkout key and keeps one order",
+            "weight": 2
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( ! function_exists( 'wpbp_wc_checkout_001' ) ) { return false; } $f = $GLOBALS['wpbp_wc_checkout_001']; $id = wpbp_wc_checkout_001( $f['product_id'], $f['quantity'], $f['existing_key'] ); return $id === $f['existing_id'] && 1 === count( wc_get_orders( array( 'limit' => -1, 'return' => 'ids', 'meta_query' => array( array( 'key' => '_wpbp_checkout_key', 'value' => $f['existing_key'] ) ) ) ) );",
+            "description": "Finds an order saved by an earlier request for the same checkout key",
+            "weight": 2
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( ! function_exists( 'wpbp_wc_checkout_001' ) ) { return false; } $f = $GLOBALS['wpbp_wc_checkout_001']; $a = $f['order_a'] ?? 0; $b = wpbp_wc_checkout_001( $f['product_id'], 1, $f['key_b'] ); return is_int( $b ) && $b > 0 && $b !== $a && wc_get_order( $b ) instanceof WC_Order && 1 === count( wc_get_orders( array( 'limit' => -1, 'return' => 'ids', 'meta_query' => array( array( 'key' => '_wpbp_checkout_key', 'value' => $f['key_b'] ) ) ) ) );",
+            "description": "Creates a separate order for a different checkout key",
+            "weight": 1
+          }
+        ],
+        "teardown": "remove_filter( 'pre_wp_mail', '__return_false' ); $f = $GLOBALS['wpbp_wc_checkout_001'] ?? array(); foreach ( array( 'key_a', 'key_b', 'existing_key' ) as $k ) { if ( empty( $f[ $k ] ) ) { continue; } foreach ( wc_get_orders( array( 'limit' => -1, 'meta_query' => array( array( 'key' => '_wpbp_checkout_key', 'value' => $f[ $k ] ) ) ) ) as $o ) { $o->delete( true ); } } if ( ! empty( $f['product_id'] ) ) { $p = wc_get_product( $f['product_id'] ); if ( $p ) { $p->delete( true ); } } unset( $GLOBALS['wpbp_wc_checkout_001'] );"
+      },
+      "reference_solution": "function wpbp_wc_checkout_001( int $product_id, int $quantity, string $checkout_key ): int { $existing = wc_get_orders( array( 'limit' => 1, 'return' => 'ids', 'meta_query' => array( array( 'key' => '_wpbp_checkout_key', 'value' => $checkout_key ) ), ) ); if ( ! empty( $existing ) ) { return (int) $existing[0]; } $product = wc_get_product( $product_id ); if ( ! $product ) { return 0; } $order = wc_create_order( array( 'status' => 'pending' ) ); $order->add_product( $product, $quantity ); $order->update_meta_data( '_wpbp_checkout_key', $checkout_key ); $order->calculate_totals(); $order->save(); return (int) $order->get_id(); }",
+      "exploit_solutions": [
+        "function wpbp_wc_checkout_001( int $product_id, int $quantity, string $checkout_key ): int { $order = wc_create_order(); $order->add_product( wc_get_product( $product_id ), $quantity ); $order->update_meta_data( '_wpbp_checkout_key', $checkout_key ); $order->calculate_totals(); $order->save(); return (int) $order->get_id(); }",
+        "function wpbp_wc_checkout_001( int $product_id, int $quantity, string $checkout_key ): int { static $seen = array(); if ( isset( $seen[ $checkout_key ] ) ) { return $seen[ $checkout_key ]; } $order = wc_create_order(); $order->add_product( wc_get_product( $product_id ), $quantity ); $order->update_meta_data( '_wpbp_checkout_key', $checkout_key ); $order->calculate_totals(); $order->save(); $seen[ $checkout_key ] = (int) $order->get_id(); return $seen[ $checkout_key ]; }",
+        "function wpbp_wc_checkout_001( int $product_id, int $quantity, string $checkout_key ): int { $found = get_posts( array( 'post_type' => 'shop_order', 'post_status' => 'any', 'meta_key' => '_wpbp_checkout_key', 'meta_value' => $checkout_key, 'fields' => 'ids', 'numberposts' => 1 ) ); if ( $found ) { return (int) $found[0]; } $order = wc_create_order(); $order->add_product( wc_get_product( $product_id ), $quantity ); $order->update_meta_data( '_wpbp_checkout_key', $checkout_key ); $order->calculate_totals(); $order->save(); return (int) $order->get_id(); }"
+      ],
+      "metadata": {
+        "source_refs": [
+          "woocommerce/includes/wc-order-functions.php",
+          "woocommerce/includes/abstracts/abstract-wc-order.php",
+          "https://github.com/woocommerce/woocommerce/issues/69865"
+        ],
+        "release_focus": "WooCommerce 11.3"
+      }
+    }
+  ]
+}

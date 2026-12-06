@@ -102,6 +102,22 @@ class GraderConfig(StrictModel):
     container_memory_mb: int = Field(default=512, gt=0)
     container_filesystem_mb: int = Field(default=256, gt=0)
     container_pids_limit: int = Field(default=64, gt=0)
+    #: WP-CLI commands run after the clean install and before the baseline
+    #: snapshot, so every candidate starts from the same prepared site. Used
+    #: by suites that need a plugin, e.g. ["wp", "wc", "hpos", "enable"].
+    baseline_commands: list[list[str]] = Field(default_factory=list)
+
+    @field_validator("baseline_commands")
+    @classmethod
+    def _baseline_commands_are_wp_cli(cls, commands: list[list[str]]) -> list[list[str]]:
+        """Keep baseline preparation to WP-CLI so it stays inside the runtime contract."""
+        for command in commands:
+            if len(command) < 2 or command[0] != "wp":
+                raise ValueError(
+                    "grader.baseline_commands entries must be WP-CLI argument lists "
+                    f"starting with 'wp', got {command!r}"
+                )
+        return commands
 
     @computed_field  # type: ignore[prop-decorator]
     @property

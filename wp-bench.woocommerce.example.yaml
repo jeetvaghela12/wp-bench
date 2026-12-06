@@ -1,0 +1,45 @@
+# WP-Bench configuration for the WooCommerce suite (woocommerce-v1).
+# Copy to wp-bench.woocommerce.yaml and customize. API keys load from .env.
+#
+# Build the runtime image with WooCommerce first (from the repository root):
+#   docker build -t wp-bench-grader:woocommerce \
+#     --build-arg WOOCOMMERCE_VERSION=11.3.1 \
+#     --build-arg WOOCOMMERCE_SHA256=8fe15ed36796eefd8aebc84363520ea10b95e034071353ba3e4773333f09f278 \
+#     ./runtime
+#
+# Maintainer validation without model calls:
+#   wp-bench run --config wp-bench.woocommerce.example.yaml --check-reference-solution
+#   wp-bench run --config wp-bench.woocommerce.example.yaml --check-exploits
+
+dataset:
+  source: local
+  name: woocommerce-v1
+
+models:
+  - name: gpt-4o-mini
+
+grader:
+  kind: docker
+  image: wp-bench-grader:woocommerce
+  # WooCommerce adds about 70 MB of files and a larger boot, so the WordPress
+  # tmpfs and memory are raised from the core defaults (256 MB and 512 MB).
+  container_filesystem_mb: 384
+  container_memory_mb: 768
+  # Runs once after the clean install; every candidate gets a copy of this site
+  # and of wp-config.php.
+  # WP-CLI lifts PHP's memory limit only after WordPress has booted, so the boot
+  # runs under PHP's default 128 MB, which WooCommerce can exceed in the runtime.
+  # WP_MEMORY_LIMIT raises it during boot; WooCommerce recommends 256 MB.
+  # The plugin is enabled through the option, not `wp plugin activate`: in the
+  # activation sandbox WooCommerce prints a database error before its tables
+  # exist, and WP-CLI then refuses the activation as "unexpected output".
+  # WooCommerce installs itself on the next boot, which the second command
+  # triggers before it turns on HPOS (the default for new stores, with
+  # compatibility mode off).
+  baseline_commands:
+    - [wp, config, set, WP_MEMORY_LIMIT, 256M]
+    - [wp, option, update, active_plugins, '["woocommerce/woocommerce.php"]', --format=json]
+    - [wp, wc, hpos, enable]
+
+run:
+  suite: woocommerce-v1

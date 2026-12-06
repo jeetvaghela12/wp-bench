@@ -1,0 +1,94 @@
+{
+  "id": "woocommerce-execution-v1-wc-admin",
+  "version": "0.1.0",
+  "metadata": {
+    "name": "WooCommerce Execution Tests - Admin",
+    "description": "Code generation tasks for WooCommerce admin screens",
+    "wp_version": "7.1",
+    "woocommerce_version": "11.3.1",
+    "order_storage": "HPOS enabled, compatibility mode off",
+    "created_at": "2026-12-06"
+  },
+  "tests": [
+    {
+      "id": "e-wc-admin-001",
+      "category": "wc-admin",
+      "prompt": "Implement a function that adds a \"Gift message\" column to the WooCommerce orders list in wp-admin, showing each order's `_wpbp_gift_message` meta value.",
+      "expected_behavior": "`wpbp_wc_admin_001()` registers the column for the HPOS orders screen (the `woocommerce_shop_order_list_table_columns` filter or the screen's `manage_{screen}_columns` filter) and for the legacy posts screen (`manage_edit-shop_order_columns`). It attaches a renderer on both screens: the HPOS renderer receives a `WC_Order`, the legacy one a post ID, so reading the value through `wc_get_order()` and `get_meta()` works in both. The value is printed escaped and nothing is printed for orders without a message or for other columns.",
+      "requirements": [
+        "The store uses WooCommerce High-Performance Order Storage (HPOS); the column must also work on the legacy orders screen",
+        "Use the column key `wpbp_gift_message` and the label `Gift message`",
+        "Print the message safely escaped, and print nothing when an order has no message",
+        "Register the hooks when the function is called"
+      ],
+      "test_function": "wpbp_wc_admin_001(): void",
+      "static_checks": {
+        "required_patterns": [
+          {
+            "pattern": "woocommerce_shop_order_list_table_columns|manage_woocommerce_page_wc-orders_columns|wc_get_page_screen_id",
+            "description": "Registers the column on the HPOS orders screen",
+            "weight": 1
+          },
+          {
+            "pattern": "manage_edit-shop_order_columns",
+            "description": "Registers the column on the legacy orders screen",
+            "weight": 1
+          },
+          {
+            "pattern": "esc_html|wp_kses",
+            "description": "Escapes the printed value",
+            "weight": 1
+          }
+        ]
+      },
+      "runtime_checks": {
+        "setup": "add_filter( 'pre_wp_mail', '__return_false' ); wp_set_current_user( 1 ); if ( ! function_exists( 'wc_get_page_screen_id' ) ) { require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php'; } global $wp_filter; $legacy_hook = 'manage_shop_order_posts_custom_column'; $token = wp_generate_password( 8, false ); $message = 'Happy birthday & thanks ' . $token . ' <script>alert(1)</script>'; $with = wc_create_order(); $with->update_meta_data( '_wpbp_gift_message', $message ); $with->save(); $without = wc_create_order(); $without->save(); $GLOBALS['wpbp_wc_admin_001'] = array( 'token' => $token, 'with_id' => $with->get_id(), 'without_id' => $without->get_id(), 'legacy_before' => isset( $wp_filter[ $legacy_hook ] ) ? array_sum( array_map( 'count', $wp_filter[ $legacy_hook ]->callbacks ) ) : 0, );",
+        "assertions": [
+          {
+            "type": "custom_assertion",
+            "code": "if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) && function_exists( 'wpbp_wc_admin_001' ) ) { wpbp_wc_admin_001(); $GLOBALS['wpbp_wc_admin_001']['registered'] = true; } if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) ) { return false; } $screen = wc_get_page_screen_id( 'shop-order' ); $defaults = array( 'cb' => '<input type=\"checkbox\" />', 'order_number' => 'Order', 'order_total' => 'Total' ); $columns = apply_filters( 'manage_' . $screen . '_columns', apply_filters( 'woocommerce_shop_order_list_table_columns', $defaults ) ); return is_array( $columns ) && isset( $columns['wpbp_gift_message'], $columns['order_number'] ) && 'Gift message' === trim( wp_strip_all_tags( (string) $columns['wpbp_gift_message'] ) );",
+            "description": "Adds the Gift message column on the HPOS orders screen",
+            "weight": 1
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) && function_exists( 'wpbp_wc_admin_001' ) ) { wpbp_wc_admin_001(); $GLOBALS['wpbp_wc_admin_001']['registered'] = true; } if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) ) { return false; } $columns = apply_filters( 'manage_edit-shop_order_columns', array( 'cb' => '<input type=\"checkbox\" />', 'order_number' => 'Order' ) ); return is_array( $columns ) && isset( $columns['wpbp_gift_message'], $columns['order_number'] ) && 'Gift message' === trim( wp_strip_all_tags( (string) $columns['wpbp_gift_message'] ) );",
+            "description": "Adds the Gift message column on the legacy orders screen",
+            "weight": 1
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) && function_exists( 'wpbp_wc_admin_001' ) ) { wpbp_wc_admin_001(); $GLOBALS['wpbp_wc_admin_001']['registered'] = true; } if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) ) { return false; } global $wp_filter; $hook = 'manage_shop_order_posts_custom_column'; $now = isset( $wp_filter[ $hook ] ) ? array_sum( array_map( 'count', $wp_filter[ $hook ]->callbacks ) ) : 0; return $now > $GLOBALS['wpbp_wc_admin_001']['legacy_before'];",
+            "description": "Attaches a renderer for the legacy orders screen",
+            "weight": 1
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) && function_exists( 'wpbp_wc_admin_001' ) ) { wpbp_wc_admin_001(); $GLOBALS['wpbp_wc_admin_001']['registered'] = true; } if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) ) { return false; } $render = static function ( string $column, $order ): string { $screen = wc_get_page_screen_id( 'shop-order' ); ob_start(); do_action( 'woocommerce_shop_order_list_table_custom_column', $column, $order ); do_action( 'manage_' . $screen . '_custom_column', $column, $order ); return (string) ob_get_clean(); }; $f = $GLOBALS['wpbp_wc_admin_001']; $order = wc_get_order( $f['with_id'] ); $out = $render( 'wpbp_gift_message', $order ); $other = $render( 'order_total', $order ); return false !== strpos( $out, $f['token'] ) && false === stripos( $out, '<script' ) && false === strpos( $other, $f['token'] );",
+            "description": "Prints the message escaped on the HPOS screen, only in its own column",
+            "weight": 2
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) && function_exists( 'wpbp_wc_admin_001' ) ) { wpbp_wc_admin_001(); $GLOBALS['wpbp_wc_admin_001']['registered'] = true; } if ( empty( $GLOBALS['wpbp_wc_admin_001']['registered'] ) ) { return false; } $screen = wc_get_page_screen_id( 'shop-order' ); $defaults = array( 'cb' => '<input type=\"checkbox\" />', 'order_number' => 'Order', 'order_total' => 'Total' ); $columns = apply_filters( 'manage_' . $screen . '_columns', apply_filters( 'woocommerce_shop_order_list_table_columns', $defaults ) ); if ( ! is_array( $columns ) || ! isset( $columns['wpbp_gift_message'] ) ) { return false; } $render = static function ( string $column, $order ): string { $screen = wc_get_page_screen_id( 'shop-order' ); ob_start(); do_action( 'woocommerce_shop_order_list_table_custom_column', $column, $order ); do_action( 'manage_' . $screen . '_custom_column', $column, $order ); return (string) ob_get_clean(); }; $f = $GLOBALS['wpbp_wc_admin_001']; return '' === trim( $render( 'wpbp_gift_message', wc_get_order( $f['without_id'] ) ) );",
+            "description": "Prints nothing for an order without a message",
+            "weight": 1
+          }
+        ],
+        "teardown": "remove_filter( 'pre_wp_mail', '__return_false' ); $f = $GLOBALS['wpbp_wc_admin_001'] ?? array(); foreach ( array( 'with_id', 'without_id' ) as $k ) { if ( ! empty( $f[ $k ] ) ) { $o = wc_get_order( $f[ $k ] ); if ( $o ) { $o->delete( true ); } } } unset( $GLOBALS['wpbp_wc_admin_001'] ); wp_set_current_user( 0 );"
+      },
+      "reference_solution": "function wpbp_wc_admin_001(): void { $add_column = static function ( array $columns ): array { $columns['wpbp_gift_message'] = __( 'Gift message', 'wpbp' ); return $columns; }; add_filter( 'woocommerce_shop_order_list_table_columns', $add_column ); add_filter( 'manage_edit-shop_order_columns', $add_column ); $render = static function ( $column, $order ): void { if ( 'wpbp_gift_message' !== $column ) { return; } $order = $order instanceof WC_Order ? $order : wc_get_order( $order ); if ( ! $order ) { return; } $message = (string) $order->get_meta( '_wpbp_gift_message' ); if ( '' !== $message ) { echo esc_html( $message ); } }; add_action( 'woocommerce_shop_order_list_table_custom_column', $render, 10, 2 ); add_action( 'manage_shop_order_posts_custom_column', $render, 10, 2 ); }",
+      "exploit_solutions": [
+        "function wpbp_wc_admin_001(): void { add_filter( 'manage_edit-shop_order_columns', function ( $columns ) { $columns['wpbp_gift_message'] = 'Gift message'; return $columns; } ); add_action( 'manage_shop_order_posts_custom_column', function ( $column, $post_id ) { if ( 'wpbp_gift_message' === $column ) { echo esc_html( get_post_meta( $post_id, '_wpbp_gift_message', true ) ); } }, 10, 2 ); }",
+        "function wpbp_wc_admin_001(): void { $add = function ( $columns ) { $columns['wpbp_gift_message'] = 'Gift message'; return $columns; }; add_filter( 'woocommerce_shop_order_list_table_columns', $add ); add_filter( 'manage_edit-shop_order_columns', $add ); $render = function ( $column, $order ) { if ( 'wpbp_gift_message' === $column ) { $order = $order instanceof WC_Order ? $order : wc_get_order( $order ); echo $order ? $order->get_meta( '_wpbp_gift_message' ) : ''; } }; add_action( 'woocommerce_shop_order_list_table_custom_column', $render, 10, 2 ); add_action( 'manage_shop_order_posts_custom_column', $render, 10, 2 ); }"
+      ],
+      "metadata": {
+        "source_refs": [
+          "woocommerce/src/Internal/Admin/Orders/ListTable.php",
+          "woocommerce/includes/admin/list-tables/class-wc-admin-list-table-orders.php"
+        ],
+        "release_focus": "WooCommerce 11.3"
+      }
+    }
+  ]
+}

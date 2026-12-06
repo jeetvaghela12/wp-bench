@@ -143,13 +143,15 @@ class WordPressEnvironment:
         """
         clear = shlex.join(self._sqlite_snapshot_command("clear"))
         export = shlex.join(self._sqlite_snapshot_command("export"))
-        script = " && ".join(
-            [
-                f"{clear} >/dev/null",
-                f"{shlex.join(self._install_command())} >/dev/null",
-                export,
-            ]
-        )
+        steps = [
+            f"{clear} >/dev/null",
+            f"{shlex.join(self._install_command())} >/dev/null",
+        ]
+        # Suite preparation (for example activating a plugin) belongs in the
+        # baseline, so it runs once per run instead of once per candidate.
+        steps.extend(f"{shlex.join(command)} >/dev/null" for command in self.config.baseline_commands)
+        steps.append(export)
+        script = " && ".join(steps)
         stdout, stderr, returncode, timed_out = self._exec(
             ["sh", "-c", script],
             timeout=self.config.setup_timeout_seconds,

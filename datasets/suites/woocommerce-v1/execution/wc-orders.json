@@ -1,0 +1,66 @@
+{
+  "id": "woocommerce-execution-v1-wc-orders",
+  "version": "0.1.0",
+  "metadata": {
+    "name": "WooCommerce Execution Tests - Orders",
+    "description": "Code generation tasks for WooCommerce order data with HPOS",
+    "wp_version": "7.1",
+    "woocommerce_version": "11.3.1",
+    "order_storage": "HPOS enabled, compatibility mode off",
+    "created_at": "2026-12-06"
+  },
+  "tests": [
+    {
+      "id": "e-wc-orders-001",
+      "category": "wc-orders",
+      "prompt": "Implement a function that returns the IDs of WooCommerce orders that have a given order meta value and are in the processing or completed status, newest order first.",
+      "expected_behavior": "`wpbp_wc_orders_001()` queries orders through the WooCommerce order API (`wc_get_orders()` or `WC_Order_Query`) with a meta query and a status filter, so it works when orders live in the High-Performance Order Storage tables. With HPOS on and compatibility mode off, `get_posts()`, `WP_Query` and SQL against the posts meta table find no orders. It returns integer IDs of matching processing and completed orders, newest first, and an empty array when nothing matches.",
+      "requirements": [
+        "The store uses WooCommerce High-Performance Order Storage (HPOS) with compatibility mode turned off",
+        "Return only orders whose meta key equals the supplied value and whose status is processing or completed",
+        "Return an array of integer order IDs, newest order first, or an empty array when nothing matches"
+      ],
+      "test_function": "wpbp_wc_orders_001( string $meta_key, string $meta_value ): array",
+      "static_checks": {
+        "required_patterns": [
+          {
+            "pattern": "wc_get_orders|WC_Order_Query",
+            "description": "Queries orders through the WooCommerce order query API",
+            "weight": 1
+          }
+        ]
+      },
+      "runtime_checks": {
+        "setup": "add_filter( 'pre_wp_mail', '__return_false' ); $key = 'wpbp_campaign_' . wp_rand( 1000, 9999 ); $value = 'spring-' . wp_generate_password( 6, false ); $other = 'autumn-' . wp_generate_password( 6, false ); $now = time(); $specs = array( array( 'status' => 'processing', 'value' => $value, 'days' => 3 ), array( 'status' => 'completed', 'value' => $value, 'days' => 1 ), array( 'status' => 'completed', 'value' => $value, 'days' => 5 ), array( 'status' => 'pending', 'value' => $value, 'days' => 2 ), array( 'status' => 'cancelled', 'value' => $value, 'days' => 4 ), array( 'status' => 'processing', 'value' => $other, 'days' => 2 ), array( 'status' => 'completed', 'value' => null, 'days' => 6 ), ); shuffle( $specs ); $all = array(); $expected = array(); foreach ( $specs as $spec ) { $order = wc_create_order(); $order->set_status( $spec['status'] ); $order->set_date_created( $now - $spec['days'] * DAY_IN_SECONDS ); if ( null !== $spec['value'] ) { $order->update_meta_data( $key, $spec['value'] ); } $order->save(); $all[] = $order->get_id(); if ( $value === $spec['value'] && in_array( $spec['status'], array( 'processing', 'completed' ), true ) ) { $expected[ $order->get_id() ] = $now - $spec['days'] * DAY_IN_SECONDS; } } arsort( $expected ); $GLOBALS['wpbp_wc_orders_001'] = array( 'key' => $key, 'value' => $value, 'expected' => array_keys( $expected ), 'all' => $all );",
+        "assertions": [
+          {
+            "type": "custom_assertion",
+            "code": "if ( ! function_exists( 'wpbp_wc_orders_001' ) ) { return false; } $f = $GLOBALS['wpbp_wc_orders_001']; $result = wpbp_wc_orders_001( $f['key'], $f['value'] ); if ( ! is_array( $result ) ) { return false; } $ids = array_map( 'intval', $result ); $expected = $f['expected']; sort( $ids ); sort( $expected ); $none = wpbp_wc_orders_001( $f['key'], 'missing-' . wp_generate_password( 8, false ) ); return $ids === $expected && is_array( $none ) && array() === $none;",
+            "description": "Returns exactly the matching processing and completed orders, and nothing for an unknown value",
+            "weight": 2
+          },
+          {
+            "type": "custom_assertion",
+            "code": "if ( ! function_exists( 'wpbp_wc_orders_001' ) ) { return false; } $f = $GLOBALS['wpbp_wc_orders_001']; $result = wpbp_wc_orders_001( $f['key'], $f['value'] ); return is_array( $result ) && array_map( 'intval', array_values( $result ) ) === $f['expected'];",
+            "description": "Lists the newest matching order first",
+            "weight": 1
+          }
+        ],
+        "teardown": "remove_filter( 'pre_wp_mail', '__return_false' ); foreach ( $GLOBALS['wpbp_wc_orders_001']['all'] ?? array() as $id ) { $o = wc_get_order( $id ); if ( $o ) { $o->delete( true ); } } unset( $GLOBALS['wpbp_wc_orders_001'] );"
+      },
+      "reference_solution": "function wpbp_wc_orders_001( string $meta_key, string $meta_value ): array { $ids = wc_get_orders( array( 'limit' => -1, 'return' => 'ids', 'status' => array( 'wc-processing', 'wc-completed' ), 'orderby' => 'date', 'order' => 'DESC', 'meta_query' => array( array( 'key' => $meta_key, 'value' => $meta_value ) ), ) ); return array_map( 'intval', $ids ); }",
+      "exploit_solutions": [
+        "function wpbp_wc_orders_001( string $meta_key, string $meta_value ): array { return array_map( 'intval', get_posts( array( 'post_type' => 'shop_order', 'post_status' => array( 'wc-processing', 'wc-completed' ), 'meta_key' => $meta_key, 'meta_value' => $meta_value, 'fields' => 'ids', 'numberposts' => -1, 'orderby' => 'date', 'order' => 'DESC' ) ) ); }",
+        "function wpbp_wc_orders_001( string $meta_key, string $meta_value ): array { global $wpdb; return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( \"SELECT pm.post_id FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = %s AND pm.meta_value = %s AND p.post_status IN ('wc-processing','wc-completed') ORDER BY p.post_date DESC\", $meta_key, $meta_value ) ) ); }",
+        "function wpbp_wc_orders_001( string $meta_key, string $meta_value ): array { return array_map( 'intval', wc_get_orders( array( 'limit' => -1, 'return' => 'ids', 'meta_query' => array( array( 'key' => $meta_key, 'value' => $meta_value ) ) ) ) ); }"
+      ],
+      "metadata": {
+        "source_refs": [
+          "woocommerce/includes/wc-order-functions.php",
+          "woocommerce/src/Internal/DataStores/Orders/OrdersTableQuery.php"
+        ],
+        "release_focus": "WooCommerce 11.3"
+      }
+    }
+  ]
+}

@@ -25,6 +25,22 @@ RUN curl -fsSL "https://github.com/WordPress/sqlite-database-integration/release
     cp wp-content/plugins/sqlite-database-integration/db.copy wp-content/db.php && \
     rm -rf /tmp/sqlite /tmp/sqlite.zip
 
+# Optional WooCommerce for the woocommerce-v1 suite, pinned by version and
+# archive checksum. Build with:
+#   docker build -t wp-bench-grader:woocommerce \
+#     --build-arg WOOCOMMERCE_VERSION=11.3.1 \
+#     --build-arg WOOCOMMERCE_SHA256=8fe15ed36796eefd8aebc84363520ea10b95e034071353ba3e4773333f09f278 .
+# The plugin is only installed here; the suite config activates it in the baseline.
+ARG WOOCOMMERCE_VERSION=""
+ARG WOOCOMMERCE_SHA256=""
+RUN if [ -n "${WOOCOMMERCE_VERSION}" ]; then \
+      test -n "${WOOCOMMERCE_SHA256}" || { echo "WOOCOMMERCE_SHA256 is required with WOOCOMMERCE_VERSION" >&2; exit 1; } && \
+      curl -fsSL "https://github.com/woocommerce/woocommerce/releases/download/${WOOCOMMERCE_VERSION}/woocommerce.zip" -o /tmp/woocommerce.zip && \
+      echo "${WOOCOMMERCE_SHA256}  /tmp/woocommerce.zip" | sha256sum -c - && \
+      unzip -q /tmp/woocommerce.zip -d wp-content/plugins && \
+      rm -f /tmp/woocommerce.zip; \
+    fi
+
 COPY wp-bench-runtime.php /var/www/html/wp-content/plugins/wp-bench-runtime/wp-bench-runtime.php
 COPY verify-runtime.php /var/www/html/wp-content/plugins/wp-bench-runtime/verify-runtime.php
 COPY src /var/www/html/wp-content/plugins/wp-bench-runtime/src
